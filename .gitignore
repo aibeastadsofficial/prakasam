@@ -4,5 +4,7 @@ __pycache__/
 *.db-wal
 *.db-shm
 .env
+.env.local
+.vercel
 .venv/
 venv/

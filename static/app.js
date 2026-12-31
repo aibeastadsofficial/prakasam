@@ -27,6 +27,15 @@ const CATEGORY_ICONS = {
 };
 
 const NA = "Not Available";
+const KPI_IDS = [
+  "kpiTotal",
+  "kpiClothing",
+  "kpiJewellery",
+  "kpiRetail",
+  "kpiCompanies",
+  "kpiWithWebsite",
+  "kpiWithoutWebsite",
+];
 
 const state = {
   page: 1,
@@ -68,6 +77,38 @@ function showToast(msg) {
   }, 3000);
 }
 
+function showApiError(message) {
+  const banner = document.getElementById("apiErrorBanner");
+  document.getElementById("apiErrorText").textContent = message;
+  banner.hidden = false;
+}
+
+function clearApiError() {
+  document.getElementById("apiErrorBanner").hidden = true;
+}
+
+function setKpiPlaceholder(text) {
+  KPI_IDS.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  });
+}
+
+async function apiFetchJson(url, options = {}) {
+  const res = await fetch(url, options);
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const msg = (data && (data.error || data.message)) || `Request failed (HTTP ${res.status})`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
 function switchTab(tabName) {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
@@ -95,111 +136,125 @@ function buildFilterQuery(includePaging = true) {
 }
 
 async function loadDashboard() {
-  const res = await fetch("/api/dashboard");
-  const data = await res.json();
-
-  document.getElementById("kpiTotal").textContent = data.total_businesses.toLocaleString();
-  document.getElementById("kpiClothing").textContent = data.total_clothing_shops.toLocaleString();
-  document.getElementById("kpiJewellery").textContent = data.total_jewellery_shops.toLocaleString();
-  document.getElementById("kpiRetail").textContent = data.total_retail_shops.toLocaleString();
-  document.getElementById("kpiCompanies").textContent = data.total_companies.toLocaleString();
-  document.getElementById("kpiWithWebsite").textContent = data.businesses_with_websites.toLocaleString();
-  document.getElementById("kpiWithoutWebsite").textContent = data.businesses_without_confirmed_websites.toLocaleString();
-
   const catList = document.getElementById("categoryCountsList");
-  catList.innerHTML = data.category_counts
-    .map(
-      (item) => `
-      <button class="count-item" data-filter-cat="${esc(item.category)}">
-        <span class="count-item-label"><span>${iconFor(item.category)}</span><span>${esc(item.category)}</span></span>
-        <span class="count-badge">${item.count}</span>
-      </button>`
-    )
-    .join("");
-
-  catList.querySelectorAll("[data-filter-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.filters.category = btn.dataset.filterCat;
-      document.getElementById("filterCategory").value = state.filters.category;
-      state.page = 1;
-      switchTab("directory");
-      loadBusinesses();
-    });
-  });
-
   const locList = document.getElementById("locationCountsList");
-  if (!data.location_counts.length) {
-    locList.innerHTML = `<p class="muted small">No businesses collected yet. Background collection is loading Ongole &amp; Prakasam data...</p>`;
-  } else {
-    locList.innerHTML = data.location_counts
+  setKpiPlaceholder("...");
+  catList.innerHTML = `<p class="muted small">Loading category counts...</p>`;
+  locList.innerHTML = `<p class="muted small">Loading location counts...</p>`;
+
+  try {
+    const data = await apiFetchJson("/api/dashboard");
+    clearApiError();
+
+    document.getElementById("kpiTotal").textContent = data.total_businesses.toLocaleString();
+    document.getElementById("kpiClothing").textContent = data.total_clothing_shops.toLocaleString();
+    document.getElementById("kpiJewellery").textContent = data.total_jewellery_shops.toLocaleString();
+    document.getElementById("kpiRetail").textContent = data.total_retail_shops.toLocaleString();
+    document.getElementById("kpiCompanies").textContent = data.total_companies.toLocaleString();
+    document.getElementById("kpiWithWebsite").textContent = data.businesses_with_websites.toLocaleString();
+    document.getElementById("kpiWithoutWebsite").textContent = data.businesses_without_confirmed_websites.toLocaleString();
+
+    catList.innerHTML = data.category_counts
       .map(
         (item) => `
-        <button class="count-item" data-filter-loc="${esc(item.location)}">
-          <span class="count-item-label">📍 <span>${esc(item.location)}</span></span>
+        <button class="count-item" data-filter-cat="${esc(item.category)}">
+          <span class="count-item-label"><span>${iconFor(item.category)}</span><span>${esc(item.category)}</span></span>
           <span class="count-badge">${item.count}</span>
         </button>`
       )
       .join("");
 
-    locList.querySelectorAll("[data-filter-loc]").forEach((btn) => {
+    catList.querySelectorAll("[data-filter-cat]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const loc = btn.dataset.filterLoc;
-        const townSel = document.getElementById("filterTown");
-        if ([...townSel.options].some((o) => o.value === loc)) {
-          state.filters.town = loc;
-          townSel.value = loc;
-        } else {
-          state.filters.q = loc;
-          document.getElementById("searchInput").value = loc;
-        }
+        state.filters.category = btn.dataset.filterCat;
+        document.getElementById("filterCategory").value = state.filters.category;
         state.page = 1;
         switchTab("directory");
         loadBusinesses();
       });
     });
+
+    if (!data.location_counts.length) {
+      locList.innerHTML = `<p class="muted small">No businesses found in the cloud database yet.</p>`;
+    } else {
+      locList.innerHTML = data.location_counts
+        .map(
+          (item) => `
+          <button class="count-item" data-filter-loc="${esc(item.location)}">
+            <span class="count-item-label">📍 <span>${esc(item.location)}</span></span>
+            <span class="count-badge">${item.count}</span>
+          </button>`
+        )
+        .join("");
+
+      locList.querySelectorAll("[data-filter-loc]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const loc = btn.dataset.filterLoc;
+          const townSel = document.getElementById("filterTown");
+          if ([...townSel.options].some((o) => o.value === loc)) {
+            state.filters.town = loc;
+            townSel.value = loc;
+          } else {
+            state.filters.q = loc;
+            document.getElementById("searchInput").value = loc;
+          }
+          state.page = 1;
+          switchTab("directory");
+          loadBusinesses();
+        });
+      });
+    }
+  } catch (err) {
+    // Never display zero counts when an API request fails
+    setKpiPlaceholder("—");
+    catList.innerHTML = `<p class="muted small">Failed to load category counts: ${esc(err.message)}</p>`;
+    locList.innerHTML = `<p class="muted small">Failed to load location counts: ${esc(err.message)}</p>`;
+    showApiError(err.message);
   }
 }
 
 async function loadFilterOptions() {
-  const res = await fetch("/api/filters");
-  const data = await res.json();
+  try {
+    const data = await apiFetchJson("/api/filters");
 
-  const catSelect = document.getElementById("filterCategory");
-  const gCatSelect = document.getElementById("googleCategorySelect");
-  catSelect.innerHTML = `<option value="all">All Categories</option>`;
-  gCatSelect.innerHTML = `<option value="all">Top 10 Commercial Categories</option>`;
+    const catSelect = document.getElementById("filterCategory");
+    const gCatSelect = document.getElementById("googleCategorySelect");
+    catSelect.innerHTML = `<option value="all">All Categories</option>`;
+    gCatSelect.innerHTML = `<option value="all">Top 10 Commercial Categories</option>`;
 
-  data.categories.forEach((c) => {
-    catSelect.add(new Option(`${iconFor(c)} ${c}`, c));
-    gCatSelect.add(new Option(c, c));
-  });
+    data.categories.forEach((c) => {
+      catSelect.add(new Option(`${iconFor(c)} ${c}`, c));
+      gCatSelect.add(new Option(c, c));
+    });
 
-  const townSelect = document.getElementById("filterTown");
-  const osmTownSelect = document.getElementById("osmTownSelect");
-  const googleTownSelect = document.getElementById("googleTownSelect");
-  townSelect.innerHTML = `<option value="all">All Towns</option>`;
-  osmTownSelect.innerHTML = `<option value="">-- Use Scope Above --</option>`;
-  googleTownSelect.innerHTML = "";
+    const townSelect = document.getElementById("filterTown");
+    const osmTownSelect = document.getElementById("osmTownSelect");
+    const googleTownSelect = document.getElementById("googleTownSelect");
+    townSelect.innerHTML = `<option value="all">All Towns</option>`;
+    osmTownSelect.innerHTML = `<option value="">-- Use Scope Above --</option>`;
+    googleTownSelect.innerHTML = "";
 
-  data.towns.forEach((t) => {
-    townSelect.add(new Option(t, t));
-    osmTownSelect.add(new Option(t, t));
-    googleTownSelect.add(new Option(t, t));
-  });
-  if ([...googleTownSelect.options].some((o) => o.value === "Ongole")) {
-    googleTownSelect.value = "Ongole";
+    data.towns.forEach((t) => {
+      townSelect.add(new Option(t, t));
+      osmTownSelect.add(new Option(t, t));
+      googleTownSelect.add(new Option(t, t));
+    });
+    if ([...googleTownSelect.options].some((o) => o.value === "Ongole")) {
+      googleTownSelect.value = "Ongole";
+    }
+
+    const mandalSelect = document.getElementById("filterMandal");
+    mandalSelect.innerHTML = `<option value="all">All Mandals</option>`;
+    data.mandals.forEach((m) => mandalSelect.add(new Option(m, m)));
+  } catch (err) {
+    showApiError(err.message);
   }
-
-  const mandalSelect = document.getElementById("filterMandal");
-  mandalSelect.innerHTML = `<option value="all">All Mandals</option>`;
-  data.mandals.forEach((m) => mandalSelect.add(new Option(m, m)));
 }
 
 function cleanDialNumber(numStr) {
   if (!numStr || numStr === NA) return "";
   const first = numStr.split(/[;,/]/)[0].trim();
-  const digits = first.replace(/[^\d+]/g, "");
-  return digits;
+  return first.replace(/[^\d+]/g, "");
 }
 
 function whatsappHref(numStr) {
@@ -245,76 +300,87 @@ async function copyBusinessContact(biz) {
 }
 
 async function loadBusinesses() {
-  const qs = buildFilterQuery(true);
-  const res = await fetch(`/api/businesses?${qs}`);
-  const data = await res.json();
-
-  state.page = data.page;
-  state.totalPages = data.total_pages;
-
-  document.getElementById("directorySummaryText").textContent =
-    `Showing ${data.items.length} of ${data.total.toLocaleString()} matching businesses`;
-  document.getElementById("paginationInfo").textContent =
-    `Page ${data.page} of ${data.total_pages} (${data.total.toLocaleString()} total)`;
-  document.getElementById("prevPageBtn").disabled = data.page <= 1;
-  document.getElementById("nextPageBtn").disabled = data.page >= data.total_pages;
-
   const tbody = document.getElementById("directoryTableBody");
-  if (!data.items.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">No matching businesses found. Try clearing filters or running data collection.</td></tr>`;
-    return;
+  const summaryEl = document.getElementById("directorySummaryText");
+  summaryEl.textContent = "Loading businesses...";
+  tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">Loading business records...</td></tr>`;
+
+  try {
+    const qs = buildFilterQuery(true);
+    const data = await apiFetchJson(`/api/businesses?${qs}`);
+
+    state.page = data.page;
+    state.totalPages = data.total_pages;
+
+    summaryEl.textContent =
+      `Showing ${data.items.length} of ${data.total.toLocaleString()} matching businesses`;
+    document.getElementById("paginationInfo").textContent =
+      `Page ${data.page} of ${data.total_pages} (${data.total.toLocaleString()} total)`;
+    document.getElementById("prevPageBtn").disabled = data.page <= 1;
+    document.getElementById("nextPageBtn").disabled = data.page >= data.total_pages;
+
+    if (!data.items.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">No matching businesses found. Try clearing filters or importing records.</td></tr>`;
+      return;
+    }
+
+    const startSerial = (data.page - 1) * data.per_page;
+    tbody.innerHTML = "";
+
+    data.items.forEach((biz, idx) => {
+      const tr = document.createElement("tr");
+      const serial = startSerial + idx + 1;
+
+      const hasPhone = biz.phone && biz.phone !== NA;
+      const hasWhatsapp = biz.whatsapp && biz.whatsapp !== NA;
+      const hasWebsite = biz.website_url && biz.website_url !== NA;
+      const hasMaps = biz.google_maps_link && biz.google_maps_link !== NA;
+
+      const webPillClass =
+        biz.website_available === "Yes"
+          ? "pill-yes"
+          : biz.website_available === "No"
+          ? "pill-no"
+          : "pill-unknown";
+
+      tr.innerHTML = `
+        <td>${serial}</td>
+        <td>
+          <div class="biz-name">${esc(biz.business_name)}</div>
+          <div class="biz-sub">${esc(biz.address !== NA ? biz.address : biz.data_source)}</div>
+        </td>
+        <td><span class="category-chip">${iconFor(biz.category)} ${esc(biz.category)}</span></td>
+        <td>${esc(formatLocation(biz))}</td>
+        <td>${esc(biz.phone)}</td>
+        <td>
+          <span class="status-pill ${webPillClass}">${esc(biz.website_available)}</span>
+          ${hasWebsite ? `<div class="biz-sub"><a href="${esc(biz.website_url)}" target="_blank" rel="noopener noreferrer">Open link</a></div>` : ""}
+        </td>
+        <td>
+          ${hasMaps ? `<a class="btn btn-sm btn-outline" href="${esc(biz.google_maps_link)}" target="_blank" rel="noopener noreferrer">Map</a>` : `<span class="muted small">${NA}</span>`}
+        </td>
+        <td>
+          <div class="action-group">
+            ${hasPhone ? `<a class="btn btn-sm btn-emerald" href="tel:${esc(cleanDialNumber(biz.phone))}">Call</a>` : ""}
+            ${hasWhatsapp ? `<a class="btn btn-sm btn-emerald" href="${esc(whatsappHref(biz.whatsapp))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
+            ${hasWebsite ? `<a class="btn btn-sm btn-outline" href="${esc(biz.website_url)}" target="_blank" rel="noopener noreferrer">Visit Website</a>` : ""}
+            <button class="btn btn-sm btn-navy" data-action="view">View Details</button>
+            <button class="btn btn-sm btn-outline" data-action="copy">Copy</button>
+          </div>
+        </td>
+      `;
+
+      tr.querySelector('[data-action="view"]').addEventListener("click", () => openDetailModal(biz));
+      tr.querySelector('[data-action="copy"]').addEventListener("click", () => copyBusinessContact(biz));
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    summaryEl.textContent = "Unable to load business directory.";
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">Error loading businesses: ${esc(err.message)}</td></tr>`;
+    document.getElementById("prevPageBtn").disabled = true;
+    document.getElementById("nextPageBtn").disabled = true;
+    showApiError(err.message);
   }
-
-  const startSerial = (data.page - 1) * data.per_page;
-  tbody.innerHTML = "";
-
-  data.items.forEach((biz, idx) => {
-    const tr = document.createElement("tr");
-    const serial = startSerial + idx + 1;
-
-    const hasPhone = biz.phone && biz.phone !== NA;
-    const hasWhatsapp = biz.whatsapp && biz.whatsapp !== NA;
-    const hasWebsite = biz.website_url && biz.website_url !== NA;
-    const hasMaps = biz.google_maps_link && biz.google_maps_link !== NA;
-
-    const webPillClass =
-      biz.website_available === "Yes"
-        ? "pill-yes"
-        : biz.website_available === "No"
-        ? "pill-no"
-        : "pill-unknown";
-
-    tr.innerHTML = `
-      <td>${serial}</td>
-      <td>
-        <div class="biz-name">${esc(biz.business_name)}</div>
-        <div class="biz-sub">${esc(biz.address !== NA ? biz.address : biz.data_source)}</div>
-      </td>
-      <td><span class="category-chip">${iconFor(biz.category)} ${esc(biz.category)}</span></td>
-      <td>${esc(formatLocation(biz))}</td>
-      <td>${esc(biz.phone)}</td>
-      <td>
-        <span class="status-pill ${webPillClass}">${esc(biz.website_available)}</span>
-        ${hasWebsite ? `<div class="biz-sub"><a href="${esc(biz.website_url)}" target="_blank" rel="noopener noreferrer">Open link</a></div>` : ""}
-      </td>
-      <td>
-        ${hasMaps ? `<a class="btn btn-sm btn-outline" href="${esc(biz.google_maps_link)}" target="_blank" rel="noopener noreferrer">Map</a>` : `<span class="muted small">${NA}</span>`}
-      </td>
-      <td>
-        <div class="action-group">
-          ${hasPhone ? `<a class="btn btn-sm btn-emerald" href="tel:${esc(cleanDialNumber(biz.phone))}">Call</a>` : ""}
-          ${hasWhatsapp ? `<a class="btn btn-sm btn-emerald" href="${esc(whatsappHref(biz.whatsapp))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
-          ${hasWebsite ? `<a class="btn btn-sm btn-outline" href="${esc(biz.website_url)}" target="_blank" rel="noopener noreferrer">Visit Website</a>` : ""}
-          <button class="btn btn-sm btn-navy" data-action="view">View Details</button>
-          <button class="btn btn-sm btn-outline" data-action="copy">Copy</button>
-        </div>
-      </td>
-    `;
-
-    tr.querySelector('[data-action="view"]').addEventListener("click", () => openDetailModal(biz));
-    tr.querySelector('[data-action="copy"]').addEventListener("click", () => copyBusinessContact(biz));
-    tbody.appendChild(tr);
-  });
 }
 
 function openDetailModal(biz) {
@@ -396,74 +462,89 @@ function closeDetailModal() {
 }
 
 async function loadSettings() {
-  const res = await fetch("/api/settings");
-  const data = await res.json();
   const el = document.getElementById("googleKeyStatus");
-  if (data.google_places_configured) {
-    el.textContent = `Google Places API Key configured (${data.google_places_key_masked})`;
-  } else {
-    el.textContent = "No Google Places API key configured. OpenStreetMap & CSV Import remain ready to use.";
+  try {
+    const data = await apiFetchJson("/api/settings");
+    if (data.google_places_configured) {
+      el.textContent = `Google Places API Key configured (${data.google_places_key_masked})`;
+    } else {
+      el.textContent = "No Google Places API key configured. OpenStreetMap & CSV Import remain ready to use.";
+    }
+  } catch (err) {
+    el.textContent = `Unable to load API configuration: ${err.message}`;
   }
 }
 
 async function pollCollectorStatus() {
-  const res = await fetch("/api/collect/status");
-  const data = await res.json();
-  const active = data.active;
+  try {
+    const data = await apiFetchJson("/api/collect/status");
+    const active = data.active;
+    const isServerless = Boolean(data.serverless_mode);
 
-  const isRunning = active.status === "running" || active.status === "stopping";
-  const banner = document.getElementById("liveCollectorBanner");
-  banner.hidden = !isRunning;
-  if (isRunning) {
-    document.getElementById("liveBannerText").textContent =
-      `${active.source}: Fetching ${active.current_target} (${active.inserted} inserted)`;
-    document.getElementById("liveBannerPct").textContent = `${active.progress_pct}%`;
+    document.getElementById("serverlessNotice").hidden = !isServerless;
+    document.getElementById("startOsmBtn").disabled = isServerless;
+    document.getElementById("startGoogleBtn").disabled = isServerless;
+    document.getElementById("stopCollectBtn").disabled = isServerless;
+
+    const isRunning = active.status === "running" || active.status === "stopping";
+    const banner = document.getElementById("liveCollectorBanner");
+    banner.hidden = !isRunning;
+    if (isRunning) {
+      document.getElementById("liveBannerText").textContent =
+        `${active.source}: Fetching ${active.current_target} (${active.inserted} inserted)`;
+      document.getElementById("liveBannerPct").textContent = `${active.progress_pct}%`;
+    }
+
+    document.getElementById("jobStatus").textContent = isServerless ? "external worker" : active.status || "idle";
+    document.getElementById("jobFetched").textContent = active.fetched || 0;
+    document.getElementById("jobInserted").textContent = active.inserted || 0;
+    document.getElementById("jobDuplicates").textContent = active.duplicates || 0;
+    document.getElementById("jobProgressBar").style.width = `${active.progress_pct || 0}%`;
+    document.getElementById("jobTargetLabel").textContent = isServerless
+      ? "Run `python collect_worker.py` externally to sync new batches to Supabase."
+      : active.current_target
+      ? `Current target: ${active.current_target}`
+      : "Waiting for collection job...";
+    document.getElementById("jobLogBox").textContent =
+      active.logs && active.logs.length ? active.logs.join("\n") : "No active logs yet.";
+
+    const runsBody = document.getElementById("runsTableBody");
+    if (!data.recent_runs.length) {
+      runsBody.innerHTML = `<tr><td colspan="8" class="empty-cell">No runs recorded yet.</td></tr>`;
+    } else {
+      runsBody.innerHTML = data.recent_runs
+        .map(
+          (r) => `<tr>
+            <td>${esc(r.source)}</td>
+            <td>${esc(r.scope)}</td>
+            <td>${esc(r.status)}</td>
+            <td>${r.fetched_count}</td>
+            <td>${r.inserted_count}</td>
+            <td>${r.updated_count}</td>
+            <td>${r.duplicate_count}</td>
+            <td>${esc(r.started_at)}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    if (isRunning || (active.inserted > 0 && state.lastTotalCount !== active.inserted)) {
+      state.lastTotalCount = active.inserted;
+      loadDashboard();
+      loadBusinesses();
+    }
+
+    clearTimeout(state.pollTimer);
+    if (!isServerless) {
+      state.pollTimer = setTimeout(pollCollectorStatus, isRunning ? 2500 : 12000);
+    }
+  } catch (err) {
+    document.getElementById("jobStatus").textContent = "error";
+    document.getElementById("jobTargetLabel").textContent = `Status check failed: ${err.message}`;
   }
-
-  document.getElementById("jobStatus").textContent = active.status || "idle";
-  document.getElementById("jobFetched").textContent = active.fetched || 0;
-  document.getElementById("jobInserted").textContent = active.inserted || 0;
-  document.getElementById("jobDuplicates").textContent = active.duplicates || 0;
-  document.getElementById("jobProgressBar").style.width = `${active.progress_pct || 0}%`;
-  document.getElementById("jobTargetLabel").textContent = active.current_target
-    ? `Current target: ${active.current_target}`
-    : "Waiting for collection job...";
-  document.getElementById("jobLogBox").textContent =
-    active.logs && active.logs.length ? active.logs.join("\n") : "No active logs yet.";
-
-  const runsBody = document.getElementById("runsTableBody");
-  if (!data.recent_runs.length) {
-    runsBody.innerHTML = `<tr><td colspan="8" class="empty-cell">No runs recorded yet.</td></tr>`;
-  } else {
-    runsBody.innerHTML = data.recent_runs
-      .map(
-        (r) => `<tr>
-          <td>${esc(r.source)}</td>
-          <td>${esc(r.scope)}</td>
-          <td>${esc(r.status)}</td>
-          <td>${r.fetched_count}</td>
-          <td>${r.inserted_count}</td>
-          <td>${r.updated_count}</td>
-          <td>${r.duplicate_count}</td>
-          <td>${esc(r.started_at)}</td>
-        </tr>`
-      )
-      .join("");
-  }
-
-  // Refresh dashboard & table smoothly as new records arrive
-  if (isRunning || (active.inserted > 0 && state.lastTotalCount !== active.inserted)) {
-    state.lastTotalCount = active.inserted;
-    loadDashboard();
-    loadBusinesses();
-  }
-
-  clearTimeout(state.pollTimer);
-  state.pollTimer = setTimeout(pollCollectorStatus, isRunning ? 2500 : 12000);
 }
 
 function wireEvents() {
-  // Navigation
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -473,13 +554,16 @@ function wireEvents() {
     document.getElementById("navToggle").setAttribute("aria-expanded", String(open));
   });
 
+  document.getElementById("retryAllBtn").addEventListener("click", () => {
+    init();
+  });
+
   document.getElementById("dashGoDirectoryBtn").addEventListener("click", () => switchTab("directory"));
   document.getElementById("dashRefreshBtn").addEventListener("click", () => {
     loadDashboard();
-    showToast("Dashboard refreshed");
+    showToast("Refreshing dashboard...");
   });
 
-  // Search & filters
   let searchDebounce = null;
   document.getElementById("searchInput").addEventListener("input", (e) => {
     clearTimeout(searchDebounce);
@@ -529,7 +613,6 @@ function wireEvents() {
     loadBusinesses();
   });
 
-  // Pagination
   document.getElementById("prevPageBtn").addEventListener("click", () => {
     if (state.page > 1) {
       state.page -= 1;
@@ -543,7 +626,6 @@ function wireEvents() {
     }
   });
 
-  // Exports
   document.getElementById("exportAllBtn").addEventListener("click", () => {
     window.location.href = "/api/export/csv";
   });
@@ -555,65 +637,79 @@ function wireEvents() {
     window.location.href = "/api/export/csv?website_available=without_confirmed";
   });
 
-  // Collection & settings
   document.getElementById("startOsmBtn").addEventListener("click", async () => {
     const scope = document.getElementById("osmScopeSelect").value;
     const town = document.getElementById("osmTownSelect").value;
-    const res = await fetch("/api/collect/osm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, town }),
-    });
-    const data = await res.json();
-    showToast(data.message || "Collection request sent");
-    pollCollectorStatus();
+    try {
+      const data = await apiFetchJson("/api/collect/osm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope, town }),
+      });
+      showToast(data.message || "Collection request sent");
+      pollCollectorStatus();
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   const stopAction = async () => {
-    await fetch("/api/collect/stop", { method: "POST" });
-    showToast("Stop requested for active collection job");
-    pollCollectorStatus();
+    try {
+      await apiFetchJson("/api/collect/stop", { method: "POST" });
+      showToast("Stop requested for active collection job");
+      pollCollectorStatus();
+    } catch (err) {
+      showToast(err.message);
+    }
   };
   document.getElementById("stopCollectBtn").addEventListener("click", stopAction);
   document.getElementById("bannerStopBtn").addEventListener("click", stopAction);
 
   document.getElementById("dedupeBtn").addEventListener("click", async () => {
-    const res = await fetch("/api/deduplicate", { method: "POST" });
-    const data = await res.json();
-    showToast(`Duplicate check complete: ${data.removed} duplicate(s) removed`);
-    loadDashboard();
-    loadBusinesses();
+    try {
+      const data = await apiFetchJson("/api/deduplicate", { method: "POST" });
+      showToast(`Duplicate check complete: ${data.removed} duplicate(s) removed`);
+      loadDashboard();
+      loadBusinesses();
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
   document.getElementById("saveGoogleKeyBtn").addEventListener("click", async () => {
     const key = document.getElementById("googleApiKeyInput").value.trim();
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ google_places_api_key: key }),
-    });
-    const data = await res.json();
-    if (data.saved) {
-      document.getElementById("googleApiKeyInput").value = "";
-      showToast(data.google_places_configured ? "Google Places API Key saved" : "API Key cleared");
-      loadSettings();
+    try {
+      const data = await apiFetchJson("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ google_places_api_key: key }),
+      });
+      if (data.saved) {
+        document.getElementById("googleApiKeyInput").value = "";
+        showToast(data.google_places_configured ? "Google Places API Key saved" : "API Key cleared");
+        loadSettings();
+      }
+    } catch (err) {
+      showToast(err.message);
     }
   });
 
   document.getElementById("startGoogleBtn").addEventListener("click", async () => {
     const town = document.getElementById("googleTownSelect").value;
     const category = document.getElementById("googleCategorySelect").value;
-    const res = await fetch("/api/collect/google", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ town, category }),
-    });
-    const data = await res.json();
-    showToast(data.message || "Google Places collection requested");
-    pollCollectorStatus();
+    try {
+      const data = await apiFetchJson("/api/collect/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ town, category }),
+      });
+      showToast(data.message || "Google Places collection requested");
+      pollCollectorStatus();
+    } catch (err) {
+      showToast(err.message);
+    }
   });
 
-  // CSV Import
   document.getElementById("uploadCsvBtn").addEventListener("click", async () => {
     const input = document.getElementById("csvFileInput");
     if (!input.files.length) {
@@ -622,22 +718,21 @@ function wireEvents() {
     }
     const formData = new FormData();
     formData.append("file", input.files[0]);
-    const res = await fetch("/api/import/csv", { method: "POST", body: formData });
-    const data = await res.json();
     const box = document.getElementById("csvImportResult");
     box.hidden = false;
-    if (res.ok) {
+    box.textContent = "Importing CSV...";
+    try {
+      const data = await apiFetchJson("/api/import/csv", { method: "POST", body: formData });
       const s = data.summary;
       box.textContent = `Imported ${s.inserted} new, updated ${s.updated}, skipped ${s.duplicates} duplicates, ${s.skipped} empty rows.`;
       loadDashboard();
       loadBusinesses();
       loadFilterOptions();
-    } else {
-      box.textContent = `Import error: ${data.error || "Unknown error"}`;
+    } catch (err) {
+      box.textContent = `Import error: ${err.message}`;
     }
   });
 
-  // Modal close
   document.getElementById("closeModalBtn").addEventListener("click", closeDetailModal);
   document.getElementById("detailModal").addEventListener("click", (e) => {
     if (e.target.id === "detailModal") closeDetailModal();
@@ -648,9 +743,10 @@ function wireEvents() {
 }
 
 async function init() {
-  wireEvents();
+  clearApiError();
   await Promise.all([loadFilterOptions(), loadDashboard(), loadBusinesses(), loadSettings()]);
   pollCollectorStatus();
 }
 
+wireEvents();
 init();

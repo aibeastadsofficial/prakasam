@@ -1,13 +1,16 @@
-"""Flask application for Prakasam Business Directory."""
+"""Flask application for Prakasam Business Directory (Localhost & Vercel Serverless compatible)."""
 
 import csv
 import io
 import os
 from flask import Flask, Response, jsonify, render_template, request
+import psycopg
 
 from collector import collector_manager, import_csv_bytes
 from database import (
+    DatabaseConfigError,
     NA,
+    check_health,
     get_business_by_id,
     get_dashboard_stats,
     get_filter_options,
@@ -20,6 +23,8 @@ from database import (
     today_iso,
     upsert_business,
 )
+
+IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB CSV upload limit
@@ -45,17 +50,67 @@ EXPORT_COLUMNS = [
 ]
 
 
-def bootstrap() -> None:
-    init_db()
-    stats = get_dashboard_stats()
-    # Load initial batch in background if DB is empty, without blocking server startup
-    if stats["total_businesses"] == 0 and not collector_manager.is_running():
-        collector_manager.start_osm_collection(scope="priority1")
+@app.after_request
+def add_cors_headers(response):
+    if request.path.startswith("/api/"):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/<path:_subpath>", methods=["OPTIONS"])
+def api_options(_subpath):
+    return ("", 204)
+
+
+@app.errorhandler(DatabaseConfigError)
+def handle_db_config_error(exc):
+    return jsonify({"error": str(exc), "code": "DATABASE_NOT_CONFIGURED"}), 503
+
+
+@app.errorhandler(psycopg.Error)
+def handle_pg_error(exc):
+    return jsonify({"error": f"Database query failed: {exc}", "code": "DATABASE_ERROR"}), 503
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(exc):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": f"Internal server error: {exc}", "code": "INTERNAL_ERROR"}), 500
+    raise exc
 
 
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/health", methods=["GET"])
+def api_health():
+    try:
+        info = check_health()
+        info["environment"] = "vercel" if IS_SERVERLESS else "localhost"
+        return jsonify({"status": "ok", **info}), 200
+    except DatabaseConfigError as exc:
+        return jsonify(
+            {
+                "status": "error",
+                "code": "DATABASE_NOT_CONFIGURED",
+                "error": str(exc),
+                "environment": "vercel" if IS_SERVERLESS else "localhost",
+            }
+        ), 503
+    except Exception as exc:
+        return jsonify(
+            {
+                "status": "error",
+                "code": "DATABASE_UNREACHABLE",
+                "error": str(exc),
+                "environment": "vercel" if IS_SERVERLESS else "localhost",
+            }
+        ), 503
 
 
 @app.route("/api/dashboard", methods=["GET"])
@@ -159,6 +214,8 @@ def api_import_csv():
         return jsonify({"message": "CSV import completed", "summary": summary})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except DatabaseConfigError as exc:
+        return jsonify({"error": str(exc)}), 503
     except Exception as exc:
         return jsonify({"error": f"Failed to parse CSV: {exc}"}), 500
 
@@ -167,6 +224,7 @@ def api_import_csv():
 def api_collect_status():
     return jsonify(
         {
+            "serverless_mode": IS_SERVERLESS,
             "active": collector_manager.get_status(),
             "recent_runs": get_recent_runs(8),
         }
@@ -175,6 +233,18 @@ def api_collect_status():
 
 @app.route("/api/collect/osm", methods=["POST"])
 def api_collect_osm():
+    if IS_SERVERLESS:
+        return jsonify(
+            {
+                "started": False,
+                "serverless_mode": True,
+                "message": (
+                    "Long-running background collection is disabled inside Vercel serverless requests "
+                    "to prevent timeouts. Run `python collect_worker.py --source osm` locally or in a scheduled worker "
+                    "against the same Supabase DATABASE_URL, or use CSV Import."
+                ),
+            }
+        ), 400
     data = request.get_json(silent=True) or {}
     scope = data.get("scope", "priority1")
     town = (data.get("town") or "").strip()
@@ -184,6 +254,17 @@ def api_collect_osm():
 
 @app.route("/api/collect/google", methods=["POST"])
 def api_collect_google():
+    if IS_SERVERLESS:
+        return jsonify(
+            {
+                "started": False,
+                "serverless_mode": True,
+                "message": (
+                    "Long-running Google Places batch collection is disabled inside Vercel serverless requests. "
+                    "Run `python collect_worker.py --source google --town Ongole` externally against Supabase DATABASE_URL."
+                ),
+            }
+        ), 400
     data = request.get_json(silent=True) or {}
     town = (data.get("town") or "Ongole").strip()
     category = (data.get("category") or "all").strip()
@@ -193,6 +274,8 @@ def api_collect_google():
 
 @app.route("/api/collect/stop", methods=["POST"])
 def api_collect_stop():
+    if IS_SERVERLESS:
+        return jsonify({"stopped": False, "serverless_mode": True})
     stopped = collector_manager.stop()
     return jsonify({"stopped": stopped})
 
@@ -221,6 +304,10 @@ def api_save_settings():
 
 
 if __name__ == "__main__":
-    bootstrap()
+    # Initialize schema if needed when running locally, without blocking if DB is already set up
+    try:
+        init_db()
+    except Exception as exc:
+        print(f"Warning during local init_db: {exc}")
     port = int(os.environ.get("PORT", 5000))
     app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
