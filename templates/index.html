@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prakasam Business Directory</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner container">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">PB</span>
+        <div>
+          <h1 class="brand-title">Prakasam Business Directory</h1>
+          <p class="brand-subtitle">Prakasam District, Andhra Pradesh, India</p>
+        </div>
+      </div>
+
+      <button class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false">
+        &#9776;
+      </button>
+
+      <nav class="nav-links" id="navLinks">
+        <button class="nav-btn active" data-tab="dashboard">Dashboard</button>
+        <button class="nav-btn" data-tab="directory">Business Directory</button>
+        <button class="nav-btn" data-tab="collect">Data Collection &amp; Import</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="live-banner container" id="liveCollectorBanner" hidden>
+    <div class="live-banner-content">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <span id="liveBannerText">Collecting real business records...</span>
+    </div>
+    <div class="live-banner-actions">
+      <span class="badge-pill" id="liveBannerPct">0%</span>
+      <button class="btn btn-sm btn-outline-light" id="bannerStopBtn">Stop</button>
+    </div>
+  </div>
+
+  <main class="container main-content">
+    <!-- DASHBOARD TAB -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="section-header">
+        <div>
+          <h2>District Overview Dashboard</h2>
+          <p class="muted">Live counts calculated dynamically from verified SQLite directory records.</p>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-emerald" id="dashGoDirectoryBtn">Browse Directory</button>
+          <button class="btn btn-outline" id="dashRefreshBtn">Refresh Stats</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card kpi-primary">
+          <span class="kpi-label">Total Businesses Collected</span>
+          <strong class="kpi-value" id="kpiTotal">0</strong>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Clothing &amp; Textile Shops</span>
+          <strong class="kpi-value" id="kpiClothing">0</strong>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Gold &amp; Jewellery Shops</span>
+          <strong class="kpi-value" id="kpiJewellery">0</strong>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Retail Shops</span>
+          <strong class="kpi-value" id="kpiRetail">0</strong>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Total Companies</span>
+          <strong class="kpi-value" id="kpiCompanies">0</strong>
+        </article>
+        <article class="kpi-card kpi-emerald">
+          <span class="kpi-label">Businesses With Websites</span>
+          <strong class="kpi-value" id="kpiWithWebsite">0</strong>
+        </article>
+        <article class="kpi-card kpi-amber">
+          <span class="kpi-label">Without Confirmed Websites</span>
+          <strong class="kpi-value" id="kpiWithoutWebsite">0</strong>
+        </article>
+      </div>
+
+      <div class="dashboard-split">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Category-Wise Business Counts</h3>
+            <span class="muted small">Click a category to filter directory</span>
+          </div>
+          <div class="category-list" id="categoryCountsList"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Location-Wise Business Counts</h3>
+            <span class="muted small">Click a town/mandal to filter directory</span>
+          </div>
+          <div class="location-list" id="locationCountsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BUSINESS DIRECTORY TAB -->
+    <section id="tab-directory" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>Business Directory</h2>
+          <p class="muted" id="directorySummaryText">Loading businesses...</p>
+        </div>
+        <div class="header-actions wrap-actions">
+          <button class="btn btn-emerald" id="exportAllBtn">Export All CSV</button>
+          <button class="btn btn-outline" id="exportFilteredBtn">Export Filtered CSV</button>
+          <button class="btn btn-outline" id="exportNoWebBtn">Export Without Confirmed Websites</button>
+        </div>
+      </div>
+
+      <div class="panel filter-panel">
+        <div class="filter-grid">
+          <div class="field field-search">
+            <label for="searchInput">Search Business</label>
+            <input type="search" id="searchInput" placeholder="Search by business name, address, town or phone..." />
+          </div>
+          <div class="field">
+            <label for="filterCategory">Business Category</label>
+            <select id="filterCategory">
+              <option value="all">All Categories</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterTown">Town</label>
+            <select id="filterTown">
+              <option value="all">All Towns</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterMandal">Mandal</label>
+            <select id="filterMandal">
+              <option value="all">All Mandals</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterPhone">Phone Availability</label>
+            <select id="filterPhone">
+              <option value="all">All</option>
+              <option value="yes">Phone Available</option>
+              <option value="no">Phone Not Available</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterWebsite">Website Availability</label>
+            <select id="filterWebsite">
+              <option value="all">All</option>
+              <option value="Yes">Yes (Has Website)</option>
+              <option value="No">No</option>
+              <option value="Unknown">Unknown</option>
+              <option value="without_confirmed">Without Confirmed Website (No / Unknown)</option>
+            </select>
+          </div>
+        </div>
+        <div class="filter-footer">
+          <button class="btn btn-sm btn-outline" id="resetFiltersBtn">Reset Filters</button>
+          <div class="per-page-wrap">
+            <label for="perPageSelect">Rows:</label>
+            <select id="perPageSelect">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel table-panel">
+        <div class="table-responsive">
+          <table class="directory-table">
+            <thead>
+              <tr>
+                <th>Serial Number</th>
+                <th>Business Name</th>
+                <th>Category</th>
+                <th>Location</th>
+                <th>Phone</th>
+                <th>Website</th>
+                <th>Google Maps</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="directoryTableBody">
+              <tr><td colspan="8" class="empty-cell">Loading business records...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination-bar" id="paginationBar">
+          <span class="muted small" id="paginationInfo">Page 1 of 1</span>
+          <div class="pagination-buttons">
+            <button class="btn btn-sm btn-outline" id="prevPageBtn" disabled>Previous</button>
+            <button class="btn btn-sm btn-outline" id="nextPageBtn" disabled>Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DATA COLLECTION & IMPORT TAB -->
+    <section id="tab-collect" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>Real Business Data Collection &amp; CSV Management</h2>
+          <p class="muted">Fetch authorized public listings, configure API credentials, or import/export CSV records.</p>
+        </div>
+      </div>
+
+      <div class="collect-grid">
+        <!-- OpenStreetMap Collector -->
+        <div class="panel">
+          <h3>OpenStreetMap Collector (Authorized Public Data)</h3>
+          <p class="muted small">
+            Queries live Overpass API data across Prakasam District with automatic deduplication and zero fabricated fields.
+          </p>
+          <div class="field">
+            <label for="osmScopeSelect">Collection Scope</label>
+            <select id="osmScopeSelect">
+              <option value="ongole">Ongole Commercial Hub (Fast Batch)</option>
+              <option value="priority1">Priority 1 Towns (Ongole, Markapur, Kanigiri, Giddalur, Podili, Darsi, Chimakurthy, Singarayakonda)</option>
+              <option value="priority1_2">Priority 1 &amp; 2 Major Towns &amp; Mandals (18 Locations)</option>
+              <option value="all">Full Prakasam District (All 38 Mandals)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="osmTownSelect">Or Select Single Town / Mandal</label>
+            <select id="osmTownSelect">
+              <option value="">-- Use Scope Above --</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-emerald" id="startOsmBtn">Start Background Collection</button>
+            <button class="btn btn-outline" id="stopCollectBtn">Stop</button>
+            <button class="btn btn-outline" id="dedupeBtn">Remove Duplicates</button>
+          </div>
+        </div>
+
+        <!-- Google Places API Configuration & Collector -->
+        <div class="panel">
+          <h3>Google Places API Configuration</h3>
+          <p class="muted small">
+            Optional: Add a Google Places API (New) key to enrich listings with verified phone numbers, ratings, and website availability.
+          </p>
+          <div class="status-line" id="googleKeyStatus">Checking API configuration...</div>
+          <div class="field">
+            <label for="googleApiKeyInput">Google Places API Key</label>
+            <input type="password" id="googleApiKeyInput" placeholder="AIza..." autocomplete="off" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-navy" id="saveGoogleKeyBtn">Save API Key</button>
+          </div>
+          <hr class="divider" />
+          <div class="two-col">
+            <div class="field">
+              <label for="googleTownSelect">Target Town</label>
+              <select id="googleTownSelect"></select>
+            </div>
+            <div class="field">
+              <label for="googleCategorySelect">Category</label>
+              <select id="googleCategorySelect">
+                <option value="all">Top 10 Commercial Categories</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-emerald" id="startGoogleBtn">Fetch via Google Places</button>
+          </div>
+        </div>
+
+        <!-- CSV Import -->
+        <div class="panel">
+          <h3>CSV Data Import</h3>
+          <p class="muted small">
+            Upload verified public business records in CSV format. Missing fields are stored as "Not Available" and duplicates are skipped automatically.
+          </p>
+          <div class="field">
+            <label for="csvFileInput">Select CSV File</label>
+            <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-emerald" id="uploadCsvBtn">Import CSV</button>
+            <a class="btn btn-outline" href="/api/export/template" download>Download CSV Template</a>
+          </div>
+          <div class="result-box" id="csvImportResult" hidden></div>
+        </div>
+
+        <!-- Live Job Monitor -->
+        <div class="panel">
+          <h3>Background Collection Status &amp; Logs</h3>
+          <div class="job-metrics" id="jobMetrics">
+            <div><span class="muted small">Status</span><strong id="jobStatus">idle</strong></div>
+            <div><span class="muted small">Fetched</span><strong id="jobFetched">0</strong></div>
+            <div><span class="muted small">Inserted</span><strong id="jobInserted">0</strong></div>
+            <div><span class="muted small">Duplicates</span><strong id="jobDuplicates">0</strong></div>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="jobProgressBar" style="width: 0%"></div>
+          </div>
+          <p class="muted small" id="jobTargetLabel">Waiting for collection job...</p>
+          <pre class="log-box" id="jobLogBox">No active logs yet.</pre>
+        </div>
+      </div>
+
+      <!-- Recent Collection History -->
+      <div class="panel">
+        <h3>Recent Collection Runs</h3>
+        <div class="table-responsive">
+          <table class="directory-table compact-table">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Scope</th>
+                <th>Status</th>
+                <th>Fetched</th>
+                <th>Inserted</th>
+                <th>Updated</th>
+                <th>Duplicates</th>
+                <th>Started (UTC)</th>
+              </tr>
+            </thead>
+            <tbody id="runsTableBody">
+              <tr><td colspan="8" class="empty-cell">No runs recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BUSINESS DETAILS MODAL -->
+  <div class="modal-backdrop" id="detailModal" hidden role="dialog" aria-modal="true" aria-labelledby="modalBizTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalBizTitle">Business Details</h3>
+          <span class="category-chip" id="modalBizCategory"></span>
+        </div>
+        <button class="modal-close" id="closeModalBtn" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
